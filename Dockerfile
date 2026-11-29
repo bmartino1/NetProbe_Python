@@ -1,8 +1,7 @@
 # NetProbe 2.1 development image: one image, Nginx + Python monitoring backend.
 # Build context is always the repository root.
-# Python 3.15.2 is the current stable maintenance release (2026-10-25).
-# Pin Debian Trixie explicitly; keep Python and OS upgrades reviewable.
-FROM python:3.15.2-slim-trixie
+# Track maintenance releases within Python 3.15; feature-series and Debian changes require review.
+FROM python:3.15-slim-trixie
 LABEL org.opencontainers.image.source="https://github.com/bmartino1/NetProbe_Python"
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" WEB_PORT=8080 GUNICORN_TIMEOUT=240 \

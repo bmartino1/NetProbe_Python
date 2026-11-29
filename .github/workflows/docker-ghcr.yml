@@ -30,6 +30,33 @@ jobs:
         run: |
           echo "stamp=$(date -u +%Y.%m.%d-%H%M%SZ)-r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
           echo "month=$(date -u +%Y.%m)" >> "$GITHUB_OUTPUT"
+      - name: Check Python support lifecycle
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          series="$(sed -nE 's/^FROM python:([0-9]+\.[0-9]+)(\.[0-9]+)?-slim-trixie.*/\1/p' Dockerfile)"
+          test -n "$series"
+          curl -fsSL --retry 3 --connect-timeout 15 --max-time 60 https://peps.python.org/api/release-cycle.json -o evidence/python-release-cycle.json
+          python3 - "$series" <<'PY' | tee evidence/python-lifecycle.txt
+          import calendar, datetime, json, sys
+          series = sys.argv[1]
+          data = json.load(open("evidence/python-release-cycle.json"))
+          release = data[series]
+          status = release["status"]
+          end = release["end_of_life"]
+          if len(end) == 7:
+              year, month = map(int, end.split("-"))
+              end += f"-{calendar.monthrange(year, month)[1]:02d}"
+          days = (datetime.date.fromisoformat(end) - datetime.datetime.now(datetime.timezone.utc).date()).days
+          print(f"Python {series}: {status}; EOL {end}; {days} days remaining")
+          if days <= 0 or status == "end-of-life":
+              print("::warning::Python feature series is EOL; review migration before deployment")
+          elif days <= 365:
+              print("::warning::Python EOL within one year; plan feature-series upgrade")
+          elif status == "security":
+              print("::notice::Python is security-only; review binary image availability")
+          PY
       - name: Build fresh AMD64 candidate
         env:
           STAMP: ${{ steps.meta.outputs.stamp }}

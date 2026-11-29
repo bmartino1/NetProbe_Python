@@ -275,7 +275,7 @@ Official Ookla CLI is proprietary third-party software with its own terms, insta
 
 ## Automated GHCR staging
 
-AMD64 builds run on main pushes, manual requests and the 28th of every month at 10:07 UTC. GHCR `latest` and `dev` point to the same validated image. The Python base stays explicitly versioned; unpinned Python dependencies are freshly resolved on each build, checked with pip check and recorded in the evidence. CI uses a disposable SQLite configuration, isolated networking and local HTTP/HTTPS health checks; no external speed tests, official Ookla installation or license acceptance. Docker Hub remains manually managed.
+AMD64 builds run on main pushes, manual requests and the 28th of every month at 10:07 UTC. GHCR `latest` and `dev` point to the same validated image. The Python base tracks maintenance releases within 3.15 on Debian Trixie; feature-series upgrades require review, and CI records official Python EOL status with a one-year warning; unpinned Python dependencies are freshly resolved on each build, checked with pip check and recorded in the evidence. CI uses a disposable SQLite configuration, isolated networking and local HTTP/HTTPS health checks; no external speed tests, official Ookla installation or license acceptance. Docker Hub remains manually managed.
 
 ```bash
 docker pull ghcr.io/bmartino1/netprobe_python:latest
