@@ -114,6 +114,7 @@ jobs:
         continue-on-error: true
         uses: aquasecurity/trivy-action@v0.36.0
         with:
+          version: 'v0.76.2'
           image-ref: netprobe_python:ci
           format: json
           output: evidence/vulnerabilities.json
@@ -122,6 +123,7 @@ jobs:
         continue-on-error: true
         uses: aquasecurity/trivy-action@v0.36.0
         with:
+          version: 'v0.76.2'
           image-ref: netprobe_python:ci
           format: spdx-json
           output: evidence/sbom.spdx.json
