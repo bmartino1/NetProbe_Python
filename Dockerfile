@@ -3,6 +3,7 @@
 # Python 3.15.2 is the current stable maintenance release (2026-10-25).
 # Pin Debian Trixie explicitly; keep Python and OS upgrades reviewable.
 FROM python:3.15.2-slim-trixie
+LABEL org.opencontainers.image.source="https://github.com/bmartino1/NetProbe_Python"
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" WEB_PORT=8080 GUNICORN_TIMEOUT=240 \
     DB_ENGINE=sqlite DB_PATH=/config/data/netprobe.sqlite \
@@ -18,13 +19,13 @@ ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 
 # The helper script is copied; the proprietary Ookla BINARY is not copied.
 # All file creation, TLS fallback handling and service supervision happen
 # in container/scripts/entrypoint.sh at runtime, not as image build side effects.
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
     nginx openssl ca-certificates iputils-ping iproute2 dnsutils curl gnupg bash \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 RUN python -m venv /opt/venv
 COPY probe/requirements.txt /app/requirements.txt
-RUN python -m pip install --no-cache-dir -r /app/requirements.txt
+RUN python -m pip install --no-cache-dir -r /app/requirements.txt && python -m pip check
 COPY probe/app.py /app/app.py
 COPY probe/templates /app/templates
 COPY probe/static /app/static

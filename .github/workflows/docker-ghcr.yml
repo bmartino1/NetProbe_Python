@@ -1,0 +1,163 @@
+name: NetProbe Python GHCR
+on:
+  schedule:
+    - cron: '7 10 28 * *'
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: netprobe_python-ghcr
+  cancel-in-progress: false
+env:
+  IMAGE: ghcr.io/bmartino1/netprobe_python
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      stamp: ${{ steps.meta.outputs.stamp }}
+      month: ${{ steps.meta.outputs.month }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - id: meta
+        run: |
+          echo "stamp=$(date -u +%Y.%m.%d-%H%M%SZ)-r${GITHUB_RUN_ID}-a${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+          echo "month=$(date -u +%Y.%m)" >> "$GITHUB_OUTPUT"
+      - name: Build fresh AMD64 candidate
+        env:
+          STAMP: ${{ steps.meta.outputs.stamp }}
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            date -u --iso-8601=seconds
+            docker buildx build --platform linux/amd64 --pull --no-cache --progress plain --load \
+              --label "org.opencontainers.image.created=$(date -u +%FT%TZ)" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.version=$STAMP" \
+              -t netprobe_python:ci .
+            date -u --iso-8601=seconds
+          } 2>&1 | tee "evidence/build-amd64-$STAMP.log"
+      - name: Validate Python dependencies and isolated WebUI
+        env:
+          STAMP: ${{ steps.meta.outputs.stamp }}
+        run: |
+          set -euo pipefail
+          {
+            docker run --rm --network none --entrypoint /bin/sh netprobe_python:ci -ec '
+              python --version
+              python -m pip check
+              python -m pip freeze
+              python -c "import flask, gunicorn, dns.resolver, speedtest, psycopg2, sqlite3; compile(open(\"/app/app.py\").read(), \"/app/app.py\", \"exec\"); print(\"Python imports and syntax OK\")"
+              sh -n /usr/local/bin/netprobe-entrypoint
+              test ! -e /usr/bin/speedtest
+              dpkg-query -W
+            '
+            docker run -d --name netprobe-ci --network none \
+              -e DB_ENGINE=sqlite -e SPEEDTEST_ENABLED=false \
+              -e NETPROBE_AUTOSTART_CONFIGURED=false netprobe_python:ci
+            for i in $(seq 1 60); do
+              if [[ "$(docker inspect -f '{{.State.Running}}' netprobe-ci)" != true ]]; then
+                docker logs netprobe-ci
+                exit 1
+              fi
+              if [[ "$(docker inspect -f '{{.State.Health.Status}}' netprobe-ci)" == healthy ]]; then break; fi
+              sleep 2
+            done
+            test "$(docker inspect -f '{{.State.Health.Status}}' netprobe-ci)" = healthy
+            docker exec netprobe-ci nginx -t
+            docker exec netprobe-ci python -c 'import json,ssl,urllib.request; assert json.load(urllib.request.urlopen("http://127.0.0.1:8080/healthz",timeout=5))["status"]=="ok"; assert json.load(urllib.request.urlopen("https://127.0.0.1:8443/healthz",context=ssl._create_unverified_context(),timeout=5))["status"]=="ok"'
+          } 2>&1 | tee "evidence/versions-amd64-$STAMP.txt"
+      - name: Runtime logs and cleanup
+        if: always()
+        env:
+          STAMP: ${{ steps.meta.outputs.stamp }}
+        run: |
+          mkdir -p evidence
+          docker logs netprobe-ci > "evidence/runtime-amd64-$STAMP.log" 2>&1 || true
+          docker rm -fv netprobe-ci || true
+      - name: Vulnerability report (advisory)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: netprobe_python:ci
+          format: json
+          output: evidence/vulnerabilities.json
+          exit-code: '0'
+      - name: SBOM (advisory)
+        continue-on-error: true
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: netprobe_python:ci
+          format: spdx-json
+          output: evidence/sbom.spdx.json
+          exit-code: '0'
+      - name: Save tested image for publishing
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: docker save netprobe_python:ci | gzip > candidate.tar.gz
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: evidence-amd64-${{ steps.meta.outputs.stamp }}
+          path: evidence/
+          retention-days: 90
+      - uses: actions/upload-artifact@v7
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-image-${{ steps.meta.outputs.stamp }}
+          path: candidate.tar.gz
+          retention-days: 1
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      STAMP: ${{ needs.build.outputs.stamp }}
+      MONTH: ${{ needs.build.outputs.month }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: tested-image-${{ needs.build.outputs.stamp }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: evidence-amd64-${{ needs.build.outputs.stamp }}
+          path: evidence
+      - name: Publish tested AMD64 image
+        run: |
+          set -euo pipefail
+          docker load -i candidate.tar.gz
+          docker tag netprobe_python:ci "$IMAGE:$STAMP"
+          docker push "$IMAGE:$STAMP"
+          docker buildx imagetools inspect "$IMAGE:$STAMP" | tee "evidence/image-digests-$STAMP.txt"
+          docker buildx imagetools create --prefer-index=false -t "$IMAGE:latest" -t "$IMAGE:dev" "$IMAGE:$STAMP"
+          if [[ "$GITHUB_EVENT_NAME" == schedule || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            docker buildx imagetools create --prefer-index=false -t "$IMAGE:$MONTH" "$IMAGE:$STAMP"
+            gh release create "build-$STAMP" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "NetProbe Python build $STAMP" \
+              --notes "Automated GHCR staging build: $IMAGE:$STAMP (linux/amd64). Source: $GITHUB_SHA. Build evidence attached." \
+              --latest=false evidence/*
+          fi
+      - name: Prune expired automated GHCR builds
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: python3 .github/scripts/prune-ghcr.py

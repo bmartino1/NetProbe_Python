@@ -271,3 +271,14 @@ Official Ookla CLI is proprietary third-party software with its own terms, insta
 ---
 
 **Project:** [GitHub](https://github.com/bmartino1/NetProbe_Python) · **Image:** [Docker Hub](https://hub.docker.com/r/bmmbmm01/netprobe)
+
+
+## Automated GHCR staging
+
+AMD64 builds run on main pushes, manual requests and the 28th of every month at 10:07 UTC. GHCR `latest` and `dev` point to the same validated image. The Python base stays explicitly versioned; unpinned Python dependencies are freshly resolved on each build, checked with pip check and recorded in the evidence. CI uses a disposable SQLite configuration, isolated networking and local HTTP/HTTPS health checks; no external speed tests, official Ookla installation or license acceptance. Docker Hub remains manually managed.
+
+```bash
+docker pull ghcr.io/bmartino1/netprobe_python:latest
+```
+
+See [GHCR maintenance](docs/GHCR.md).
