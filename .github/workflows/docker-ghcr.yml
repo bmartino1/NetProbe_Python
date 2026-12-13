@@ -136,7 +136,7 @@ jobs:
         with:
           name: evidence-amd64-${{ steps.meta.outputs.stamp }}
           path: evidence/
-          retention-days: 90
+          retention-days: 30
       - uses: actions/upload-artifact@v7
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
