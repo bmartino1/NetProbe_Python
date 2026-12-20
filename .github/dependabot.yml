@@ -3,12 +3,18 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: "monthly"
+      time: "03:00"
+      timezone: "America/Chicago"
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: weekly
+      interval: "monthly"
+      time: "03:00"
+      timezone: "America/Chicago"
   - package-ecosystem: pip
     directory: /probe
     schedule:
-      interval: weekly
+      interval: "monthly"
+      time: "03:00"
+      timezone: "America/Chicago"
